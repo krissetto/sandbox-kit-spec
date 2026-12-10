@@ -50,6 +50,7 @@ var configTypes = map[string]reflect.Type{
 	CapabilitySSHAgent:                 reflect.TypeFor[SSHAgent](),
 	CapabilityVolume:                   reflect.TypeFor[Volume](),
 	CapabilityHostMount:                reflect.TypeFor[HostMount](),
+	CapabilityAgentState:               reflect.TypeFor[AgentState](),
 	CapabilityPort:                     reflect.TypeFor[Port](),
 	CapabilityHostPort:                 reflect.TypeFor[HostPort](),
 	CapabilityAgentSkills:              reflect.TypeFor[AgentSkills](),
@@ -539,6 +540,25 @@ func HostMountsOf(needs []Capability) ([]HostMount, error) {
 			return nil, err
 		}
 		out = append(out, mount)
+	}
+	return out, nil
+}
+
+// AgentStatesOf returns every selected agent-state request, in declaration order.
+func AgentStatesOf(needs []Capability) ([]AgentState, error) {
+	var out []AgentState
+	for _, n := range needs {
+		if n.Group != nil {
+			return nil, fmt.Errorf("agent state: select groups first")
+		}
+		if n.Type != CapabilityAgentState {
+			continue
+		}
+		var state AgentState
+		if err := DecodeCapabilityConfig(n, &state); err != nil {
+			return nil, err
+		}
+		out = append(out, state)
 	}
 	return out, nil
 }

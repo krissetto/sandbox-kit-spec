@@ -1,0 +1,52 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "com.docker.sandbox/agent-state@1",
+  "description": "Config schema for one agent-state need: an absolute, non-root sandbox directory or file persisted across sandbox lifecycles. Instance-shaped, keyed by cleaned path. First use initializes a new backing entry from the matching image directory or file if present (or an empty directory or file if absent), applying explicit mode only at first creation; reattachment preserves existing contents and mode.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "path",
+    "kind"
+  ],
+  "properties": {
+    "path": {
+      "description": "Absolute, non-root sandbox destination, compared after path cleaning.",
+      "type": "string",
+      "anyOf": [
+        {
+          "pattern": "^/[\\s\\S]*[^/][\\s\\S]*$"
+        },
+        {
+          "$ref": "../../definitions/kit-arg.schema.json#/definitions/bearing"
+        }
+      ]
+    },
+    "kind": {
+      "description": "Whether the persisted sandbox entry is a directory or a regular file.",
+      "type": "string",
+      "anyOf": [
+        {
+          "enum": [
+            "dir",
+            "file"
+          ]
+        },
+        {
+          "$ref": "../../definitions/kit-arg.schema.json#/definitions/bearing"
+        }
+      ]
+    },
+    "mode": {
+      "description": "Initial permissions, compared by octal value. Applied only at first creation; reattachment preserves existing permissions. Omission or an empty string is unspecified.",
+      "type": "string",
+      "anyOf": [
+        {
+          "pattern": "^([0-7]{3,4})?$"
+        },
+        {
+          "$ref": "../../definitions/kit-arg.schema.json#/definitions/bearing"
+        }
+      ]
+    }
+  }
+}

@@ -202,6 +202,9 @@ For `hostGrants`:
   must be running with a key loaded (`ssh-add -l`).
 - `host-port@1`, `host-mount@1`, `privileged@1`, `fuse@1`, `dockerd@1` →
   explain what the user will be asked to approve.
+- `agent-state@1` → list the files and directories that will persist.
+  Explain whether the target runtime needs an explicit state binding; do
+  not substitute a host path or a volume over the agent’s config directory.
 - `display@1` → explain that granting it lets sandbox applications
   present windows to the user.
 - A kit that publishes ports (`port@1`) → offer a `ports:` entry to pin the

@@ -1,0 +1,11 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: Agent state mode conflict
+description: Declares state-dir with a different octal mode
+capabilities:
+  - type: com.docker.sandbox/agent-state@1
+    config:
+      path: /var/tmp/kit-tck-agent-state/state-dir
+      kind: dir
+      mode: "0750"

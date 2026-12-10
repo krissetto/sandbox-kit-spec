@@ -1,0 +1,11 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: Agent state optional
+description: Declares an optional agent-state entry
+capabilities:
+  - type: com.docker.sandbox/agent-state@1
+    optional: true
+    config:
+      path: /var/tmp/kit-tck-agent-state/opt-dir
+      kind: dir

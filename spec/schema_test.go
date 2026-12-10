@@ -74,7 +74,7 @@ func allCapabilityTypes() []string {
 		CapabilityVolume, CapabilityHostMount, CapabilityPort, CapabilityHostPort,
 		CapabilityUSBDevice, CapabilityResources, CapabilityPrivileged, CapabilityGPU, CapabilityKVM, CapabilityFUSE, CapabilityDockerd, CapabilityKitRegistry,
 		CapabilityAgentSessions, CapabilityAgentSessionsV2, CapabilityAgentInteractiveSessions, CapabilityACP, CapabilityLifecycle, CapabilityAgentContext, CapabilityAgentContextV2,
-		CapabilityAgentSkills, CapabilityAgentSkill, CapabilitySbx, CapabilityLongRunning, CapabilityAutoRestart, CapabilityOpenURL, CapabilityDisplay, CapabilityClipboard, CapabilitySSHAgent, CapabilityGitIdentity, CapabilityDockerAuth,
+		CapabilityAgentSkills, CapabilityAgentSkill, CapabilityAgentState, CapabilitySbx, CapabilityLongRunning, CapabilityAutoRestart, CapabilityOpenURL, CapabilityDisplay, CapabilityClipboard, CapabilitySSHAgent, CapabilityGitIdentity, CapabilityDockerAuth,
 	}
 }
 
@@ -888,4 +888,47 @@ func TestGPUDriverLengthSchema(t *testing.T) {
 	} {
 		require.Equal(t, tc.valid, validGPUDriver(tc.driver), "%d-byte driver", len(tc.driver))
 	}
+}
+
+func TestAgentStateSchema(t *testing.T) {
+	schema := loadJSON(t, perTypeSchemaPath(CapabilityAgentState))
+	require.Equal(t, CapabilityAgentState, schema["title"])
+	require.Equal(t, "object", schema["type"])
+	require.Equal(t, false, schema["additionalProperties"])
+	require.ElementsMatch(t, []any{"path", "kind"}, schema["required"])
+
+	props := at(t, schema, "properties")
+	require.Len(t, props, 3)
+
+	pathProp := at(t, props, "path")
+	require.Equal(t, "string", pathProp["type"])
+	assertAcceptsKitArg(t, pathProp, "bearing")
+	pathPattern := regexp.MustCompile(literalPattern(t, pathProp))
+	for _, p := range []string{"/home/agent/.claude", "/a/.hidden", "/a/..b", "/home/agent/.claude/", "/a/../b", "/a/line1\nline2"} {
+		require.True(t, pathPattern.MatchString(p), "agent-state path schema must accept %q", p)
+	}
+	// NUL is the root noNul rule's to refuse, not this pattern's.
+	for _, p := range []string{"/", "//", "", "relative"} {
+		require.False(t, pathPattern.MatchString(p), "agent-state path schema must reject %q", p)
+	}
+
+	kindProp := at(t, props, "kind")
+	require.Equal(t, "string", kindProp["type"])
+	require.ElementsMatch(t, []any{AgentStateDir, AgentStateFile}, literalEnum(t, kindProp))
+	assertAcceptsKitArg(t, kindProp, "bearing")
+
+	modeProp := at(t, props, "mode")
+	require.Equal(t, "string", modeProp["type"])
+	require.Equal(t, "^("+strings.TrimSuffix(strings.TrimPrefix(octalMode.String(), "^"), "$")+")?$", literalPattern(t, modeProp))
+	assertAcceptsKitArg(t, modeProp, "bearing")
+
+	for _, rule := range at(t, loadSchema(t), "definitions", "capability")["allOf"].([]any) {
+		branch := rule.(map[string]any)
+		if at(t, branch, "if", "properties", "type")["const"] == CapabilityAgentState {
+			require.Equal(t, []any{"config"}, at(t, branch, "then")["required"])
+			require.Equal(t, "capabilities/"+CapabilityAgentState+".schema.json", at(t, branch, "then", "properties", "config")["$ref"])
+			return
+		}
+	}
+	t.Fatal("agent-state@1 schema branch is absent")
 }

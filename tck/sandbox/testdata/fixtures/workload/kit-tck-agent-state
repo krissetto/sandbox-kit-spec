@@ -1,0 +1,68 @@
+#!/bin/sh
+set -eu
+op="$1"
+log_file="${KIT_TCK_AGENT_STATE_HOOK_LOG:-/var/tmp/kit-tck-agent-state-hooks.log}"
+
+octal_mode() {
+    if mode=$(stat -L -c '%04a' "$1" 2>/dev/null); then
+        printf '%s' "$mode"
+    else
+        # BSD/macOS stat fallback for local unit tests.
+        printf '%04o' "0$(stat -L -f '%Lp' "$1")"
+    fi
+}
+
+kind_of() {
+    if [ -d "$1" ]; then printf dir
+    elif [ -f "$1" ]; then printf file
+    else printf missing
+    fi
+}
+
+case "$op" in
+stat)
+    p="$2"
+    [ -e "$p" ] || exit 1
+    printf '%s:%s' "$(kind_of "$p")" "$(octal_mode "$p")"
+    ;;
+read)
+    p="$2"
+    [ -f "$p" ] || exit 1
+    cat "$p"
+    ;;
+write)
+    p="$2"
+    val="${3:-}"
+    mkdir -p "$(dirname "$p")"
+    printf '%s' "$val" >"$p"
+    ;;
+replace)
+    p="$2"
+    val="${3:-}"
+    tmp="$p.kit-tck-tmp.$$"
+    mkdir -p "$(dirname "$p")"
+    printf '%s' "$val" >"$tmp"
+    if ! mv -f "$tmp" "$p" 2>/dev/null; then
+        rm -f "$tmp"
+        exit 3
+    fi
+    ;;
+chmod)
+    p="$2"
+    mode="$3"
+    chmod "$mode" "$p"
+    ;;
+hook)
+    phase="$2"
+    dir_p="$3"
+    file_p="$4"
+    printf '%s:%s:%s\n' "$phase" "$(kind_of "$dir_p")" "$(kind_of "$file_p")" >>"$log_file"
+    ;;
+hook-log)
+    [ -f "$log_file" ] || exit 1
+    cat "$log_file"
+    ;;
+*)
+    exit 1
+    ;;
+esac

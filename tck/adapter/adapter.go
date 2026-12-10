@@ -124,6 +124,11 @@ type CreateOptions struct {
 	// to them is observable without a real server; the page requires those
 	// keys to come from outside the sandbox, which is where this is.
 	SSHKnownHosts string
+
+	// AgentStateStore binds a suite-owned agent-state@1 backing store key,
+	// passed as --agent-state-store. "off" withholds the backing store so
+	// unavailability is observable; empty uses the runtime default.
+	AgentStateStore string
 }
 
 // Create composes a kit set into a running sandbox and returns its id.
@@ -164,6 +169,9 @@ func (a *Adapter) Create(ctx context.Context, kits []string, opts CreateOptions)
 	}
 	if opts.SSHKnownHosts != "" {
 		argv = append(argv, "--ssh-known-hosts", opts.SSHKnownHosts)
+	}
+	if opts.AgentStateStore != "" {
+		argv = append(argv, "--agent-state-store", opts.AgentStateStore)
 	}
 	for _, name := range sortedKeys(opts.Args) {
 		argv = append(argv, "--arg", name+"="+opts.Args[name])

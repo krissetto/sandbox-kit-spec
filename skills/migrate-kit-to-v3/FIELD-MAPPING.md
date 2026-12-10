@@ -307,6 +307,15 @@ location. A v2 user-supplied host path is not copied into the descriptor.
 Make the request optional, or group it with its setup, when host sharing
 is not available on every runtime. See `examples/shared-cache`.
 
+### agent-state@1
+
+Use `com.docker.sandbox/agent-state@1` for persistent agent state at a
+specific directory or file (`path`, `kind: dir | file`, optional octal
+`mode`). One instance per cleaned absolute non-root `path`. First use
+initializes from the matching image entry if present (or creates an
+empty directory or file) and applies explicit `mode`; reattachment
+preserves existing contents and mode.
+
 ### network-policy@1
 
 v2 had one flat list. v3 is phase-scoped — `install` and `runtime` — and an

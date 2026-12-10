@@ -482,6 +482,11 @@ const (
 	// sandboxes of one Kit. Its path key is shared with CapabilityVolume.
 	CapabilityHostMount = "com.docker.sandbox/host-mount@1"
 
+	// CapabilityAgentState declares one persistent agent-state path (a
+	// directory or file); config decodes to AgentState. Instance-shaped,
+	// keyed by cleaned path in its own key space.
+	CapabilityAgentState = "com.docker.sandbox/agent-state@1"
+
 	// CapabilityPort is one in-container port to publish; config decodes to
 	// Port. Instance-shaped, keyed by container port/transport.
 	CapabilityPort = "com.docker.sandbox/port@1"
@@ -969,6 +974,15 @@ type Volume struct {
 // host location and provisioning mechanism belong to the runtime.
 type HostMount struct {
 	Path string `json:"path" yaml:"path"`
+	Mode string `json:"mode,omitempty" yaml:"mode,omitempty"`
+}
+
+// AgentState is CapabilityAgentState's config: one persistent agent-state
+// directory or file at a cleaned absolute non-root path.
+type AgentState struct {
+	Path string `json:"path" yaml:"path"`
+	Kind string `json:"kind" yaml:"kind"`
+	// Mode is initial octal permissions, e.g. "0700" or "0600".
 	Mode string `json:"mode,omitempty" yaml:"mode,omitempty"`
 }
 

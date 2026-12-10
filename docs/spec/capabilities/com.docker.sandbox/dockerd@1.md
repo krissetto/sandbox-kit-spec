@@ -138,8 +138,8 @@ would find none if `false` won. Identical declarations collapse; a
 required declaration wins over an optional one.
 
 `dockerd@1` owns `/var/lib/docker`. A descriptor or composition that <!-- tck: dockerd@1/engine-store-owned -->
-declares it, optional or not, **MUST NOT** also declare a `volume@1` or
-`host-mount@1` at that path or under it, compared on the cleaned path
+declares it, optional or not, **MUST NOT** also declare a `volume@1`,
+`host-mount@1`, or `agent-state@1` at that path or under it, compared on the cleaned path
 the storage key uses ([§7.1](../../SPEC-v3.md#71-arity)) one path
 component at a time: `/var/lib/docker/` and `/var/lib/docker/volumes`
 are refused, `/var/lib/docker2` and `/var/lib/docker-cache` are

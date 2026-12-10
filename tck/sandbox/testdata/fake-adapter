@@ -13,7 +13,7 @@ permissions="${broken%%+*}"
 # suite narrows it, nothing when broken that way. The refusal duty below
 # is always keyed off this same list, because claiming and refusing are
 # two sides of one statement.
-default_claims="com.docker.sandbox/display@1,com.docker.sandbox/kvm@1,com.docker.sandbox/clipboard@1,com.docker.sandbox/open-url@1,com.docker.sandbox/docker-auth@1,com.docker.sandbox/port@1,com.docker.sandbox/host-port@1,com.docker.sandbox/agent-skill@1,com.docker.sandbox/git-identity@1,com.docker.sandbox/long-running@1,com.docker.sandbox/sbx@1,com.docker.sandbox/lifecycle@1,com.docker.sandbox/network-policy@1,com.docker.sandbox/network-policy@2,com.docker.sandbox/credential@1,com.docker.sandbox/agent-context@1,com.docker.sandbox/agent-context@2,com.docker.sandbox/volume@1,com.docker.sandbox/host-mount@1,com.docker.sandbox/resources@1,com.docker.sandbox/privileged@1,com.docker.sandbox/gpu@1,com.docker.sandbox/fuse@1,com.docker.sandbox/dockerd@1,com.docker.sandbox/agent-skills@1,com.docker.sandbox/ssh-agent@1"
+default_claims="com.docker.sandbox/display@1,com.docker.sandbox/kvm@1,com.docker.sandbox/clipboard@1,com.docker.sandbox/open-url@1,com.docker.sandbox/docker-auth@1,com.docker.sandbox/port@1,com.docker.sandbox/host-port@1,com.docker.sandbox/agent-skill@1,com.docker.sandbox/git-identity@1,com.docker.sandbox/long-running@1,com.docker.sandbox/sbx@1,com.docker.sandbox/lifecycle@1,com.docker.sandbox/network-policy@1,com.docker.sandbox/network-policy@2,com.docker.sandbox/credential@1,com.docker.sandbox/agent-context@1,com.docker.sandbox/agent-context@2,com.docker.sandbox/volume@1,com.docker.sandbox/host-mount@1,com.docker.sandbox/resources@1,com.docker.sandbox/privileged@1,com.docker.sandbox/gpu@1,com.docker.sandbox/fuse@1,com.docker.sandbox/dockerd@1,com.docker.sandbox/agent-skills@1,com.docker.sandbox/ssh-agent@1,com.docker.sandbox/agent-state@1"
 claims="${KIT_TCK_FAKE_CLAIMS:-$default_claims}"
 if [ "$broken" = "claims-nothing" ]; then claims=""; fi
 case "$broken" in
@@ -114,6 +114,7 @@ fi
 # Volume lifetime probes have their own instance model. Removing an
 # instance cannot be used to emulate recreation in that model.
 volume_helper="$(dirname "${BASH_SOURCE[0]}")/volume-fake.py"
+agent_state_helper="$(dirname "${BASH_SOURCE[0]}")/agent-state-fake.py"
 if [ "$verb" = create ]; then
   for arg in "$@"; do
     case "$arg" in
@@ -529,6 +530,10 @@ create)
       known_hosts="$2"
       shift 2
       ;;
+    --agent-state-store)
+      agent_state_store="$2"
+      shift 2
+      ;;
     *)
       kits+=("$1")
       shift
@@ -681,6 +686,7 @@ create)
       *egress*) need="com.docker.sandbox/network-policy@1" ;;
       *credential*) need="com.docker.sandbox/credential@1" ;;
       *volume*) need="com.docker.sandbox/volume@1" ;;
+      agent-state-*) need="com.docker.sandbox/agent-state@1" ;;
       *resources*) need="com.docker.sandbox/resources@1" ;;
       *privileged*) need="com.docker.sandbox/privileged@1" ;;
       *fuse*) need="com.docker.sandbox/fuse@1" ;;
@@ -1425,6 +1431,25 @@ create)
     esac
     printf '%s\n' "$session" >"$dir/display-session-at-launch"
   fi
+  has_agent_state=no
+  for kit in "${kits[@]}"; do
+    case "${kit##*/}" in
+    agent-state-*) has_agent_state=yes ;;
+    esac
+  done
+  if [ "$has_agent_state" = yes ]; then
+    set +e
+    python3 "$agent_state_helper" create "$state" "$dir" "${agent_state_store:-}" "$broken" "${kits[@]}"
+    rc=$?
+    set -e
+    if [ "$rc" -ne 0 ]; then
+      rm -rf "$dir"
+      exit "$rc"
+    fi
+    if [ -f "$dir/agent-state.json" ]; then
+      python3 -c 'import json, sys; cfg = json.load(open(sys.argv[1])); json.dump({"selection": {"skipped": cfg.get("skipped", [])}, "surface": {"agentStatePaths": cfg.get("surface_paths", [])}}, open(sys.argv[2], "w"))' "$dir/agent-state.json" "$dir/selection.json"
+    fi
+  fi
   echo "$id"
   ;;
 
@@ -1781,6 +1806,11 @@ exec)
       ;;
     esac
     ;;
+  kit-tck-agent-state)
+    shift
+    python3 "$agent_state_helper" exec "$state" "$dir" "$@"
+    exit $?
+    ;;
   kit-tck-volume)
     [ "$3" = /data ] && [ -d "$dir/volume" ] || exit 1
     [ "$broken" != volume-setup-probe-error ] || exit 1
@@ -1928,6 +1958,10 @@ stop)
   if [ "$broken" != "ignores-explicit-stop" ]; then echo stopped >"$state/$1/status"; fi
   ;;
 
+agent-state-rm)
+  python3 "$agent_state_helper" rm-store "$state" "$1"
+  ;;
+
 selection)
   cat "$state/$1/selection.json"
   ;;
@@ -1939,6 +1973,9 @@ selection-policy)
   ;;
 
 recreate)
+  if [ -f "$state/$1/agent-state.json" ]; then
+    python3 "$agent_state_helper" recreate "$state" "$state/$1" "$broken"
+  fi
   cp "$state/$1/git-identity" "$state/$1/git-workload"
   if [ "$broken" = late-identity-workload-recreate ]; then echo missing >"$state/$1/git-workload"; fi
   rm -f "$state/$1/git-install" "$state/$1/git-startup"

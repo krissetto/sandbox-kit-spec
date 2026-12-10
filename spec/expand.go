@@ -541,8 +541,9 @@ func configReferenceKeys(config any, path keyPath, typ any) error {
 // GPU counts. Preserve their spelling before typedScalar can round it or
 // turn an otherwise valid request into a config type error.
 var configTextFields = map[string][]string{
-	CapabilityVolume: {"size", "mode"},
-	CapabilityGPU:    {"devices"},
+	CapabilityVolume:     {"size", "mode"},
+	CapabilityAgentState: {"mode"},
+	CapabilityGPU:        {"devices"},
 }
 
 func configTextField(typ, field string) bool {

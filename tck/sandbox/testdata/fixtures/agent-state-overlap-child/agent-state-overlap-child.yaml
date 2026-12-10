@@ -1,0 +1,10 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: Agent state nested overlap
+description: Declares a child path under state-dir
+capabilities:
+  - type: com.docker.sandbox/agent-state@1
+    config:
+      path: /var/tmp/kit-tck-agent-state/state-dir/nested
+      kind: dir

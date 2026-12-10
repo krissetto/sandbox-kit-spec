@@ -682,6 +682,12 @@ func compareCapabilityBlock(d *Descriptor, checks []*entryCheck, reported pairRe
 	// dockerd@1 owns the engine store, so storage another entry asks for
 	// there is refused rather than left for a runtime to choose between.
 	dockerAt, engineStoreAt := -1, -1
+	type blockPath struct {
+		label string
+		path  string
+		index int
+	}
+	var storagePaths, statePaths []blockPath
 	for i, c := range checks {
 		n := c.entry
 		path := fmt.Sprintf("capabilities[%d]", i)
@@ -758,6 +764,36 @@ func compareCapabilityBlock(d *Descriptor, checks []*entryCheck, reported pairRe
 				}
 				if prev, dup := declared.at(other, key); dup && reported.first(ruleConflict, c, checks[prev], key.identity) {
 					errs.add(fieldErrorf(path+".config.path", "capabilities[%d]: %s path %q conflicts with %s at capabilities[%d]", i, label, c.destination, otherLabel, prev))
+				}
+				if p := key.parts[0]; strings.HasPrefix(p, "/") {
+					for _, prev := range statePaths {
+						if pathsOverlap(p, prev.path) && reported.first(ruleConflict, c, checks[prev.index], key.identity+"|"+prev.path) {
+							errs.add(fieldErrorf(path+".config.path", "capabilities[%d]: %s path %q conflicts with %s at capabilities[%d]", i, label, c.destination, prev.label, prev.index))
+						}
+					}
+					storagePaths = append(storagePaths, blockPath{label: label, path: p, index: i})
+				}
+				if _, ok := engineStorePath(key.identity); ok && engineStoreAt == -1 {
+					engineStoreAt = i
+				}
+			}
+		case CapabilityAgentState:
+			for _, key := range c.keys {
+				if prev, dup := declared.add(n.Type, key, i); dup && reported.first(ruleRepeat, c, checks[prev], key.identity) {
+					errs.add(fieldErrorf(path+".config.path", "capabilities[%d]: agent state for %q already declared at capabilities[%d]", i, c.destination, prev))
+				}
+				if p := key.parts[0]; strings.HasPrefix(p, "/") && p != "/" {
+					for _, prev := range statePaths {
+						if pathsNest(p, prev.path) && reported.first(ruleConflict, c, checks[prev.index], key.identity+"|"+prev.path) {
+							errs.add(fieldErrorf(path+".config.path", "capabilities[%d]: agent state path %q overlaps %s at capabilities[%d]", i, c.destination, prev.label, prev.index))
+						}
+					}
+					for _, prev := range storagePaths {
+						if pathsOverlap(p, prev.path) && reported.first(ruleConflict, c, checks[prev.index], key.identity+"|"+prev.path) {
+							errs.add(fieldErrorf(path+".config.path", "capabilities[%d]: agent state path %q conflicts with %s at capabilities[%d]", i, c.destination, prev.label, prev.index))
+						}
+					}
+					statePaths = append(statePaths, blockPath{label: "agent state", path: p, index: i})
 				}
 				if _, ok := engineStorePath(key.identity); ok && engineStoreAt == -1 {
 					engineStoreAt = i
@@ -979,7 +1015,7 @@ func checkEntry(kind string, i int, n Capability) entryCheck {
 		c.keys = entryKeys(n)
 	case CapabilityACP:
 		c.keys, c.agent = entryKeys(n), n.Config["agent"]
-	case CapabilityVolume, CapabilityHostMount:
+	case CapabilityVolume, CapabilityHostMount, CapabilityAgentState:
 		c.keys, c.destination = entryKeys(n), n.Config["path"]
 	}
 
@@ -1095,6 +1131,25 @@ func (c *entryCheck) checkTyped(path string, i int, n Capability) bool {
 		}
 		if _, stated := n.Config["mode"]; stated && !octalMode.MatchString(mount.Mode) {
 			c.errs.add(fieldErrorf(path+".config.mode", "capabilities[%d]: invalid octal mode %q", i, mount.Mode))
+		}
+	case CapabilityAgentState:
+		var st AgentState
+		if err := DecodeCapabilityConfig(n, &st); err != nil {
+			c.errs.add(configErrorf(path, i, err))
+			return false
+		}
+		if !strings.HasPrefix(st.Path, "/") || containerpath.Clean(st.Path) == "/" {
+			c.errs.add(fieldErrorf(path+".config.path", "capabilities[%d]: agent state path %q must be absolute and non-root", i, st.Path))
+		}
+		switch st.Kind {
+		case AgentStateDir, AgentStateFile:
+		default:
+			c.errs.add(fieldErrorf(path+".config.kind", "capabilities[%d]: invalid agent state kind %q (must be %q or %q)", i, st.Kind, AgentStateDir, AgentStateFile))
+		}
+		if rawMode, stated := n.Config["mode"]; stated && rawMode == nil {
+			c.errs.add(fieldErrorf(path+".config.mode", "capabilities[%d]: agent state mode must be a string, not null", i))
+		} else if st.Mode != "" && !octalMode.MatchString(st.Mode) {
+			c.errs.add(fieldErrorf(path+".config.mode", "capabilities[%d]: invalid octal mode %q", i, st.Mode))
 		}
 	case CapabilityAgentSkill:
 		c.errs.add(validateBundledSkill(path, n))

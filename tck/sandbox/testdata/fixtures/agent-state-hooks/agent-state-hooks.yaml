@@ -1,0 +1,24 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: Agent state hooks
+description: Probes agent-state entries during install and startup hooks
+capabilities:
+  - type: com.docker.sandbox/agent-state@1
+    config:
+      path: /var/tmp/kit-tck-agent-state/state-dir
+      kind: dir
+      mode: "0700"
+  - type: com.docker.sandbox/agent-state@1
+    config:
+      path: /var/tmp/kit-tck-agent-state/state.json
+      kind: file
+      mode: "0600"
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      install:
+        - user: agent
+          command: "kit-tck-agent-state hook install /var/tmp/kit-tck-agent-state/state-dir /var/tmp/kit-tck-agent-state/state.json"
+      startup:
+        - user: agent
+          command: "kit-tck-agent-state hook startup /var/tmp/kit-tck-agent-state/state-dir /var/tmp/kit-tck-agent-state/state.json"

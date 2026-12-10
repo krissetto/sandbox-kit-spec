@@ -54,6 +54,11 @@ type Surface struct {
 	// widening even when the in-container destination stays the same.
 	HostMountPaths []string `json:"hostMountPaths,omitempty"`
 
+	// AgentStatePaths grant persistent agent-state directories or files,
+	// tagged by kind ("dir <path>" or "file <path>") so a kind change is
+	// treated as a new grant.
+	AgentStatePaths []string `json:"agentStatePaths,omitempty"`
+
 	// SkillsPaths are the in-container paths the host's shared skills
 	// store is asked for. Kept apart from StoragePaths because the two
 	// grant different things: a volume is storage the sandbox is given,
@@ -169,6 +174,13 @@ func SurfaceOf(d *Descriptor) Surface {
 				continue
 			}
 			s.HostMountPaths = append(s.HostMountPaths, mount.Path)
+		case CapabilityAgentState:
+			var st AgentState
+			if err := DecodeCapabilityConfig(n, &st); err != nil {
+				s.Services = append(s.Services, capabilitySurfaceEntry(n))
+				continue
+			}
+			s.AgentStatePaths = append(s.AgentStatePaths, st.Kind+" "+path.Clean(st.Path))
 		case CapabilityHostPort:
 			var p HostPort
 			if err := DecodeCapabilityConfig(n, &p); err != nil {
@@ -251,6 +263,7 @@ func SurfaceOf(d *Descriptor) Surface {
 	s.SSHAgent = normalized(s.SSHAgent)
 	s.StoragePaths = normalized(s.StoragePaths)
 	s.HostMountPaths = normalized(s.HostMountPaths)
+	s.AgentStatePaths = normalized(s.AgentStatePaths)
 	s.SkillsPaths = normalized(s.SkillsPaths)
 	s.SkillsWritePaths = normalized(s.SkillsWritePaths)
 	s.Ports = normalized(s.Ports)
@@ -388,6 +401,7 @@ func DiffWidenings(granted, candidate Surface) []Widening {
 	add("ssh-agent", sshAgentWidenings(granted.SSHAgent, candidate.SSHAgent))
 	add("storage", missingFrom(granted.StoragePaths, candidate.StoragePaths))
 	add("host-mount", missingFrom(granted.HostMountPaths, candidate.HostMountPaths))
+	add("agent-state", missingFrom(granted.AgentStatePaths, candidate.AgentStatePaths))
 	add("skills", missingFrom(granted.SkillsPaths, candidate.SkillsPaths))
 	add("skills.write", missingFrom(granted.SkillsWritePaths, candidate.SkillsWritePaths))
 	add("ports", missingFrom(granted.Ports, candidate.Ports))

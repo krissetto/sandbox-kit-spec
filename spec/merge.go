@@ -718,6 +718,9 @@ func (m *capabilityMerge) add(reference string, n Capability) error {
 	if err != nil {
 		return err
 	}
+	if err := m.checkStoragePathOverlap(reference, n, key); err != nil {
+		return err
+	}
 	prev, seen := m.byKey[key]
 	if !seen {
 		m.order = append(m.order, key)
@@ -829,7 +832,7 @@ func (m *capabilityMerge) add(reference string, n Capability) error {
 		}
 	}
 	if !sameRequest(prev.capability, n) {
-		if n.Type == CapabilityVolume {
+		if n.Type == CapabilityVolume || n.Type == CapabilityAgentState {
 			return fmt.Errorf("merge: %s and %s declare different %s configurations at %s",
 				prev.reference, reference, n.Type, strings.TrimPrefix(key, n.Type+"\x00"))
 		}
@@ -882,12 +885,52 @@ func (m *capabilityMerge) addDockerd(reference string, n Capability) error {
 	return nil
 }
 
+// storageKeyPath extracts the cleaned path from a volume@1/host-mount@1
+// or agent-state@1 key identity, reporting whether it is agent-state@1.
+func storageKeyPath(identity string) (path string, isState bool, ok bool) {
+	if p, found := strings.CutPrefix(identity, CapabilityAgentState+"\x00"); found {
+		return p, true, true
+	}
+	if p, found := strings.CutPrefix(identity, CapabilityVolume+"\x00"); found {
+		return p, false, true
+	}
+	return "", false, false
+}
+
+// checkStoragePathOverlap rejects any component-wise ancestor/descendant
+// overlap involving agent-state@1 (with another agent-state@1, volume@1,
+// or host-mount@1) and any exact path conflict between agent-state@1 and
+// volume@1 or host-mount@1, in either order.
+func (m *capabilityMerge) checkStoragePathOverlap(reference string, n Capability, key string) error {
+	p, isState, ok := storageKeyPath(key)
+	if !ok {
+		return nil
+	}
+	for _, k := range m.order {
+		existing, prevIsState, prevOK := storageKeyPath(k)
+		if !prevOK || (!isState && !prevIsState) {
+			continue
+		}
+		prev := m.byKey[k]
+		if isState && prevIsState {
+			if pathsNest(p, existing) {
+				return fmt.Errorf("merge: %s (%s at %s) overlaps %s (%s at %s)",
+					reference, n.Type, p, prev.reference, prev.capability.Type, existing)
+			}
+		} else if pathsOverlap(p, existing) {
+			return fmt.Errorf("merge: %s (%s at %s) conflicts with %s (%s at %s)",
+				reference, n.Type, p, prev.reference, prev.capability.Type, existing)
+		}
+	}
+	return nil
+}
+
 // engineStorePath reports the cleaned path a storage key identity claims
-// when that path is DockerStoragePath or lies under it. volume@1 and
-// host-mount@1 share volume@1's key space. Compared by path component, so
+// when that path is DockerStoragePath or lies under it. volume@1,
+// host-mount@1, and agent-state@1 are checked by path component, so
 // /var/lib/docker2 is ordinary storage.
 func engineStorePath(identity string) (string, bool) {
-	p, ok := strings.CutPrefix(identity, CapabilityVolume+"\x00")
+	p, _, ok := storageKeyPath(identity)
 	if !ok || (p != DockerStoragePath && !strings.HasPrefix(p, DockerStoragePath+"/")) {
 		return "", false
 	}
@@ -987,6 +1030,11 @@ func sameRequest(a, b Capability) bool {
 		var va, vb Volume
 		if DecodeCapabilityConfig(a, &va) == nil && DecodeCapabilityConfig(b, &vb) == nil {
 			return SameVolumeRequest(va, vb)
+		}
+	case CapabilityAgentState:
+		var sa, sb AgentState
+		if DecodeCapabilityConfig(a, &sa) == nil && DecodeCapabilityConfig(b, &sb) == nil {
+			return SameAgentStateRequest(sa, sb)
 		}
 	case CapabilityACP:
 		var aa, ab ACP

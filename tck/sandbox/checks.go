@@ -269,6 +269,7 @@ var checks = append(append(append(gitIdentityChecks, hostMountChecks...), clipbo
 				{capAgentContext, fixtureContext, false},
 				{capAgentContextV2, "context-v2-workload", true},
 				{capVolume, fixtureVolume, false},
+				{capAgentState, "agent-state-base", false},
 				{capResources, fixtureResources, false},
 				{capPrivileged, fixturePrivileged, false},
 				{capGPU, fixtureGPU, false},
@@ -999,6 +1000,7 @@ var (
 
 func init() {
 	checks = append(checks, volumeChecks...)
+	checks = append(checks, agentStateChecks...)
 	checks = append(checks,
 		check{
 			// Two agents in one sandbox, as two agent mixins on a shell

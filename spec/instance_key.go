@@ -67,6 +67,7 @@ type InstanceKey struct {
 	//   - credential@1: the service, then the phase
 	//   - ssh-agent@1: the phase
 	//   - volume@1, host-mount@1: the path, cleaned by path.Clean
+	//   - agent-state@1: the path, cleaned by path.Clean
 	//   - agent-skills@1: the path, which validation holds to canonical form
 	//   - agent-skill@1: the effective name, as AgentSkillName gives it
 	//   - host-port@1: HostPort.Key, the effective container port and transport
@@ -150,6 +151,9 @@ var instanceKeys = map[string]keyDefinition{
 	}),
 	CapabilityHostMount: keyOn([]string{"path"}, func(m HostMount) ([]string, error) {
 		return []string{path.Clean(m.Path)}, nil
+	}),
+	CapabilityAgentState: keyOn([]string{"path"}, func(s AgentState) ([]string, error) {
+		return []string{path.Clean(s.Path)}, nil
 	}),
 	CapabilityAgentSkill: keyOn([]string{"path", "name"}, func(s AgentSkill) ([]string, error) {
 		return []string{AgentSkillName(s)}, nil

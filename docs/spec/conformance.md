@@ -64,12 +64,13 @@ An adapter **MUST NOT** require interactive input.
 | Verb | Arguments | stdout | Purpose |
 |---|---|---|---|
 | `capabilities` | — | one capability type per line | What the runtime claims to implement |
-| `create` | `<kit-ref>…`, zero or more `--arg name=value` and `--env name=value`, `--name <name>`, `--workspace-mode internal\|host\|cloned\|none`, `--skills-host-mode readonly\|off`, `--skills-host-store missing\|empty`, `--ssh-agent <socket>`, `--ssh-known-hosts <file>`, `--git-identity-config <absolute-path>\|off`, `--docker-auth-config <absolute-path>`, `--open-url-isolated`, `--open-url-budget <attempts>`, and `--clipboard-isolated <absolute-path>` each at most once | one sandbox id | Compose the Kit set and start it |
+| `create` | `<kit-ref>…`, zero or more `--arg name=value` and `--env name=value`, `--name <name>`, `--workspace-mode internal\|host\|cloned\|none`, `--skills-host-mode readonly\|off`, `--skills-host-store missing\|empty`, `--ssh-agent <socket>`, `--ssh-known-hosts <file>`, `--git-identity-config <absolute-path>\|off`, `--docker-auth-config <absolute-path>`, `--agent-state-store <key>\|off`, `--open-url-isolated`, `--open-url-budget <attempts>`, and `--clipboard-isolated <absolute-path>` each at most once | one sandbox id | Compose the Kit set and start it |
 | `exec` | `<id>`, optional `--cwd <absolute-path>` and zero or more `--env name=value`, then `-- <argv>…` | the command's stdout | Run a command inside |
 | `stop` | `<id>` | — | Stop without discarding state |
 | `start` | `<id>` | — | Start a stopped sandbox |
-| `recreate` | `<id>`, optionally a replacement `<kit-ref>…` and zero or more `--arg name=value` | — | Replace the container under the same sandbox name, preserving block-volume storage and the `dockerd@1` engine store |
+| `recreate` | `<id>`, optionally a replacement `<kit-ref>…` and zero or more `--arg name=value` | — | Replace the container under the same sandbox name, preserving bound agent state, block-volume storage, and the `dockerd@1` engine store |
 | `rm` | `<id>` | — | Delete the sandbox, retaining its block-volume storage |
+| `agent-state-rm` | `<key>` | — | Remove one suite-owned agent-state backing store after its sandboxes are removed |
 | `volume-paths` | `<id>` | JSON array of cleaned destination paths | Observe allocated block storage, including unmounted destinations, after deletion too |
 | `volume-storage` | `<name>` | JSON array of cleaned destination paths | List retained block storage by sandbox name, without a live sandbox |
 | `volume-rm` | `<name>` and optionally `<cleaned-path>` | — | Explicitly remove retained block storage and requests for one path or the whole name |
@@ -196,6 +197,26 @@ independent grant masking its effect. Withdrawal is observed on
 `CAP_SYS_ADMIN`. The adapter has no in-place grant update,
 policy-revocation operation, or explicit operator FUSE grant control;
 those grant-change paths remain unobserved.
+
+An adapter claiming `agent-state@1` **MUST** support the create option
+`--agent-state-store <key>` and the verb `agent-state-rm <key>`. The
+reserved value `off` withholds the store even on a runtime that normally
+provisions one. Other keys are opaque, suite-owned identifiers, not host
+paths or Kit-selected storage names.
+The adapter maps one fresh key to one disposable backing store through
+the runtime's normal provisioning and binding interfaces. Binding it again
+uses the same store, including after sandbox removal. Different keys
+identify independent stores. `recreate` preserves the binding but discards
+the writable layer. `agent-state-rm` removes only that key's store and is
+idempotent. An adapter **MUST NOT** copy files around create or recreate
+to simulate runtime persistence.
+
+The suite composes directory and file requests from different Kits under
+one binding. It observes the declared paths as the workload user, checks
+sibling image files and compares retained markers with a writable-layer
+control. These observations do not assume bind mounts, symlinks, or a
+particular on-disk layout. The suite does not inspect a cloud provider's
+physical storage attachments.
 
 An adapter claiming `volume@1` **MUST** support `create --name`, changed
 composition re-create, `volume-paths`, `volume-storage`, and `volume-rm`.

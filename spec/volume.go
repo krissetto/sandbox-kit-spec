@@ -15,7 +15,7 @@ func SameVolumeRequest(a, b Volume) bool {
 	if path.Clean(a.Path) != path.Clean(b.Path) || a.Tmpfs != b.Tmpfs {
 		return false
 	}
-	if strings.TrimLeft(a.Mode, "0") != strings.TrimLeft(b.Mode, "0") || (a.Mode == "") != (b.Mode == "") {
+	if !sameOctalMode(a.Mode, b.Mode) {
 		return false
 	}
 	if a.Size == "" || b.Size == "" {

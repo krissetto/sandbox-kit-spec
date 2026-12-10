@@ -159,7 +159,7 @@ func Supported(types ...string) SelectCapability {
 // Understanding a schema is not a claim that a runtime implements it.
 func KnownCapabilities() []string {
 	return []string{CapabilityDockerAuth, CapabilityNetworkPolicy, CapabilityNetworkPolicyV2, CapabilityCredential, CapabilitySSHAgent,
-		CapabilityVolume, CapabilityHostMount, CapabilityPort, CapabilityHostPort, CapabilityUSBDevice, CapabilityResources,
+		CapabilityVolume, CapabilityHostMount, CapabilityAgentState, CapabilityPort, CapabilityHostPort, CapabilityUSBDevice, CapabilityResources,
 		CapabilityPrivileged, CapabilityGPU, CapabilityKVM, CapabilityFUSE, CapabilityDockerd, CapabilityLifecycle, CapabilityAgentContext, CapabilityAgentContextV2, CapabilityAgentSessions, CapabilityAgentSessionsV2, CapabilityAgentInteractiveSessions, CapabilityACP,
 		CapabilityAgentSkills, CapabilityAgentSkill, CapabilitySbx, CapabilityLongRunning, CapabilityAutoRestart, CapabilityOpenURL, CapabilityDisplay, CapabilityClipboard, CapabilityGitIdentity, CapabilityKitRegistry}
 }
@@ -548,7 +548,7 @@ func contributionsNeedDeferredMerge(contributions []Contribution) bool {
 			// Keep their requests separate until create expands the
 			// values: instance keys and equivalence cannot judge
 			// placeholders.
-			if (item.Type == CapabilityVolume || item.Type == CapabilityHostMount || item.Type == CapabilityHostPort || item.Type == CapabilityGPU) && capabilityIsParameterized(item) {
+			if (item.Type == CapabilityVolume || item.Type == CapabilityHostMount || item.Type == CapabilityAgentState || item.Type == CapabilityHostPort || item.Type == CapabilityGPU) && capabilityIsParameterized(item) {
 				return true
 			}
 			// A re-exported clipboard filter entry is a placeholder, not a
@@ -588,12 +588,20 @@ func contributionsNeedDeferredMerge(contributions []Contribution) bool {
 // owner whatever its config, so each literal key, a credential's per
 // phase, refuses a second asker, and a volume's literal path is a
 // destination a host mount owns alone, whatever the volume's settings.
+// State destination overlaps and disagreements in literal kind or mode
+// likewise need no later expansion to prove them.
 func refuseConcreteConflicts(contributions []Contribution) error {
-	type claim struct {
-		key       InstanceKey
-		reference string
+	type storageClaim struct {
+		typ           string
+		key           InstanceKey
+		reference     string
+		parameterized bool
+		kind          string
+		kindKnown     bool
+		mode          string
+		modeKnown     bool
 	}
-	var hostMounts, volumes []claim
+	var claims []storageClaim
 	concrete := make([]Contribution, len(contributions))
 	for i, c := range contributions {
 		d := &Descriptor{SchemaVersion: c.Descriptor.SchemaVersion, Kind: c.Descriptor.Kind}
@@ -610,6 +618,23 @@ func refuseConcreteConflicts(contributions []Contribution) error {
 			item.Source = &source
 			reference := fmt.Sprintf("%s (%s %s)", c.Reference, source.Kit, source.Path)
 			parameterized := capabilityIsParameterized(item)
+			if item.Type == CapabilityVolume || item.Type == CapabilityHostMount || item.Type == CapabilityAgentState {
+				sc := storageClaim{typ: item.Type, reference: reference, parameterized: parameterized}
+				if item.Type == CapabilityAgentState {
+					if k, ok := item.Config["kind"].(string); ok && !ContainsKitPlaceholder(k) {
+						sc.kind, sc.kindKnown = k, true
+					}
+					if rawMode, stated := item.Config["mode"]; !stated || rawMode == nil {
+						sc.mode, sc.modeKnown = "", true
+					} else if m, ok := rawMode.(string); ok && !ContainsKitPlaceholder(m) {
+						sc.mode, sc.modeKnown = m, true
+					}
+				}
+				for _, key := range literalInstanceKeys(item) {
+					sc.key = key
+					claims = append(claims, sc)
+				}
+			}
 			switch {
 			case !parameterized:
 				d.Capabilities = append(d.Capabilities, item)
@@ -619,22 +644,12 @@ func refuseConcreteConflicts(contributions []Contribution) error {
 					standIn.Config = config
 					d.Capabilities = append(d.Capabilities, standIn)
 				}
-			case item.Type == CapabilityVolume:
-				for _, key := range literalInstanceKeys(item) {
-					volumes = append(volumes, claim{key, reference})
-				}
-				return
 			case item.Type == CapabilityDockerd:
 				// An arg in autoStart decides who starts the engine, not
 				// who owns its store.
 				standIn := item
 				standIn.Config, standIn.configSet = nil, false
 				d.Capabilities = append(d.Capabilities, standIn)
-			}
-			if item.Type == CapabilityHostMount {
-				for _, key := range literalInstanceKeys(item) {
-					hostMounts = append(hostMounts, claim{key, reference})
-				}
 			}
 		}
 		for j, item := range c.Descriptor.Capabilities {
@@ -668,17 +683,36 @@ func refuseConcreteConflicts(contributions []Contribution) error {
 			}
 		}
 	}
-	for _, volume := range volumes {
-		if at, ok := engineStorePath(volume.key.identity()); ok {
-			if err := docker.engineStoreConflict(keyed{reference: volume.reference, capability: Capability{Type: CapabilityVolume}}, at); err != nil {
-				return err
+	for i, a := range claims {
+		if a.parameterized && (a.typ == CapabilityVolume || a.typ == CapabilityAgentState) {
+			if at, ok := engineStorePath(a.key.identity()); ok {
+				if err := docker.engineStoreConflict(keyed{reference: a.reference, capability: Capability{Type: a.typ}}, at); err != nil {
+					return err
+				}
 			}
 		}
-	}
-	for _, volume := range volumes {
-		for _, mount := range hostMounts {
-			if volume.key.identity() == mount.key.identity() {
-				return fmt.Errorf("merge: %s and %s both declare storage at the same path; a host mount has one owner", mount.reference, volume.reference)
+		for _, b := range claims[i+1:] {
+			pa, pb := a.key.Parts[0], b.key.Parts[0]
+			switch {
+			case a.typ == CapabilityAgentState && b.typ == CapabilityAgentState:
+				if pathsNest(pa, pb) {
+					return fmt.Errorf("merge: %s (%s at %s) overlaps %s (%s at %s)",
+						a.reference, a.typ, pa, b.reference, b.typ, pb)
+				}
+				if pa == pb {
+					if (a.kindKnown && b.kindKnown && a.kind != b.kind) ||
+						(a.modeKnown && b.modeKnown && !sameOctalMode(a.mode, b.mode)) {
+						return fmt.Errorf("merge: %s and %s declare different %s configurations at %s",
+							a.reference, b.reference, CapabilityAgentState, pa)
+					}
+				}
+			case a.typ == CapabilityAgentState || b.typ == CapabilityAgentState:
+				if pathsOverlap(pa, pb) {
+					return fmt.Errorf("merge: %s (%s at %s) conflicts with %s (%s at %s)",
+						a.reference, a.typ, pa, b.reference, b.typ, pb)
+				}
+			case a.key.identity() == b.key.identity() && (a.typ == CapabilityHostMount || b.typ == CapabilityHostMount):
+				return fmt.Errorf("merge: %s and %s both declare storage at the same path; a host mount has one owner", a.reference, b.reference)
 			}
 		}
 	}
@@ -737,7 +771,7 @@ func preserveGroups(contributions []Contribution, opts MergeOptions) (*MergeResu
 					source.Kit = contribution.Reference
 				}
 			}
-			if item.Group == nil && (item.Type == CapabilityVolume || item.Type == CapabilityHostMount) && !capabilityIsParameterized(item) {
+			if item.Group == nil && (item.Type == CapabilityVolume || item.Type == CapabilityHostMount || item.Type == CapabilityAgentState) && !capabilityIsParameterized(item) {
 				// An unrelated deferred request cannot hide a concrete conflict.
 				// Explicit group members stay separate until atomic selection.
 				item.Source = source

@@ -123,6 +123,9 @@ var covers = map[string][]string{
 	"clipboard@1/text-delivered":  {"clipboard@1/type-aliases"},
 	"clipboard@1/read-filtered":   {"clipboard@1/type-aliases"},
 
+	"agent-state@1/matching-requests-merge": {"agent-state@1/separate-permission-surface"},
+	"agent-state@1/rebind-persists":         {"agent-state@1/single-store"},
+
 	// The writable-layer control distinguishes persistence from keeping
 	// the old container; composition changes exercise reattachment too.
 	"volume@1/persists-across-recreate": {"volume@1/persists-across-restart"},

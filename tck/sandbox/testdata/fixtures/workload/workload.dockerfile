@@ -292,3 +292,10 @@ COPY --chmod=0755 kit-tck-host-port-udp.py /usr/local/bin/kit-tck-host-port-udp
 
 # A binary exchange distinguishes raw TCP forwarding from an HTTP-only proxy.
 COPY --chmod=0755 kit-tck-host-port-tcp.py /usr/local/bin/kit-tck-host-port-tcp
+
+# Agent-state probe and image defaults: sibling.txt verifies parent siblings
+# survive exposure; state.json verifies first-use seeding and existing-wins.
+COPY --chmod=0755 kit-tck-agent-state /usr/local/bin/kit-tck-agent-state
+RUN mkdir -p /var/tmp/kit-tck-agent-state \
+ && printf image-sibling > /var/tmp/kit-tck-agent-state/sibling.txt \
+ && printf image-default > /var/tmp/kit-tck-agent-state/state.json

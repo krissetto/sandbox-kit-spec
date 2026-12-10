@@ -1,0 +1,14 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: Agent state other entries
+description: Distinct agent-state entries without explicit mode
+capabilities:
+  - type: com.docker.sandbox/agent-state@1
+    config:
+      path: /var/tmp/kit-tck-agent-state/other-dir
+      kind: dir
+  - type: com.docker.sandbox/agent-state@1
+    config:
+      path: /var/tmp/kit-tck-agent-state/other.json
+      kind: file

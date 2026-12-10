@@ -496,10 +496,10 @@ args:
   differently and stay strings — the shape a version or a zero-padded code
   wears. `NaN` and `±Inf` stay strings too, having no JSON spelling. A
   reference embedded in a larger string, or standing in a map key, is
-  always text. The string fields `size` and `mode` in `volume@1` also
-  remain text, including whole-value references such as a byte size of
-  `1024` or an octal mode of `755`. Numeric and boolean config fields
-  still adopt their corresponding scalar types.
+  always text. `size` and `mode` in `volume@1`, and `mode` in
+  `agent-state@1`, also remain text, including whole-value references such
+  as a byte size of `1024` or an octal mode of `755`. Numeric and boolean
+  config fields still adopt their corresponding scalar types.
 - **Parameterized entries validate twice.** At build and load, a
   capability entry whose config references an arg passes leniently: type
   grammar, arity over instance keys ([§7.1](#71-arity)) that are already
@@ -688,7 +688,7 @@ tails to run.
 **Instance-shaped types appear once per thing requested**, identified by
 their own key: `credential@1` on (service, phase), with each listed phase
 participating independently, `volume@1` and `host-mount@1` on a shared
-cleaned storage path key,
+cleaned storage path key, `agent-state@1` on its own cleaned path key,
 `agent-skills@1` on path, `acp@1` on normalized agent name,
 `agent-skill@1` on effective name, `port@1` on (container, transport),
 `host-port@1` on (effective container port, transport), with host address
@@ -706,9 +706,11 @@ Exact-duplicate entries of any type are rejected.
 Across selected contributions, keys determine which requests reconcile,
 not whether they may merge. Credentials and host mounts have one owner
 and conflict even when their configurations match. Matching volume and
-port requests collapse; differing requests conflict. `dockerd@1` owns
-`/var/lib/docker`, so a `volume@1` or `host-mount@1` at or under that
-path conflicts with it. SSH-agent permissions union per phase. [§9.5](#95-merging-a-set) and the capability pages specify
+port requests collapse; differing requests conflict. Agent-state requests
+at the same path merge only on matching kind and initial mode. `dockerd@1`
+owns `/var/lib/docker`, so a `volume@1`, `host-mount@1`, or `agent-state@1`
+at or under that path conflicts with it. SSH-agent permissions union per
+phase. [§9.5](#95-merging-a-set) and the capability pages specify
 the type-specific rules for publication and runtime composition alike.
 
 Composition reconciliation combines the selected requests for one
@@ -950,6 +952,7 @@ behavior** for a runtime supporting the type:
 | `com.docker.sandbox/credential@1` | [credential@1](capabilities/com.docker.sandbox/credential@1.md) | per (service, phase) |
 | `com.docker.sandbox/ssh-agent@1` | [ssh-agent@1](capabilities/com.docker.sandbox/ssh-agent@1.md) | per phase (one entry may name both) |
 | `com.docker.sandbox/volume@1` | [volume@1](capabilities/com.docker.sandbox/volume@1.md) | per path |
+| `com.docker.sandbox/agent-state@1` | [agent-state@1](capabilities/com.docker.sandbox/agent-state@1.md) | per cleaned state path |
 | `com.docker.sandbox/host-mount@1` | [host-mount@1](capabilities/com.docker.sandbox/host-mount@1.md) | per path; shared storage key with volume@1 |
 | `com.docker.sandbox/port@1` | [port@1](capabilities/com.docker.sandbox/port@1.md) | per (container, transport) |
 | `com.docker.sandbox/host-port@1` | [host-port@1](capabilities/com.docker.sandbox/host-port@1.md) | per (effective container port, transport) |
@@ -994,10 +997,11 @@ A descriptor projects onto a **permission surface**: the normalized
 (sorted, deduplicated) set of everything the host must grant — phased
 network allow/deny lists, credentials by phase, what the SSH agent may
 sign by phase, storage paths (`dockerd@1` adds `/var/lib/docker`),
-skills paths, ports, USB matches, GPU requests, privileged (which
-`dockerd@1` also sets), the media types `clipboard@1` admits per
-direction, plus one `type+config-digest` entry (the full SHA-256 of the
-canonical config) for every other request. The projection input is the
+agent-state destinations by kind, skills paths, ports, USB matches, GPU
+requests, privileged (which `dockerd@1` also sets), the media types
+`clipboard@1` admits per direction, plus one `type+config-digest` entry
+(the full SHA-256 of the canonical config) for every other request. The
+projection input is the
 **effective descriptor** — published declarations with this
 installation's create-phase arg values expanded ([§6](#6-args)) — so the
 surface describes the policy actually enforced, and an arg value that
@@ -1228,9 +1232,10 @@ error. In that order they reconcile into one descriptor:
 | Display fields | The set's own: the artifact is a new thing with its own name, publisher, and documentation. |
 | Instance-shaped capabilities | Reconcile on the type's own key ([§7.1](#71-arity)) according to its versioned contract, as specified below and in its capability page. The key does not prescribe equality, merging, or compatibility with retained state. |
 | `volume@1` | Matching typed storage configurations at one cleaned path collapse; different sizes, modes, or backing kinds conflict. Block storage belongs to the owner scope, sandbox name, and path, independently of the declaring Kit, and survives sandbox deletion. |
+| `agent-state@1` | Matching kind and initial mode at one cleaned path collapse. Other overlaps between state entries, or any overlap with a volume or host mount, conflict. |
 | `credential@1` | One owner per (service, phase); overlapping requests conflict even when identical. |
 | `host-mount@1` | One declaring Kit per cleaned storage path; overlapping host mounts, or a host mount and a volume, conflict even when their settings match. |
-| `dockerd@1` | Presence is the union, and the merged `autoStart` is true when any of them says true or omits it, false only when all say false. It owns `/var/lib/docker`: a `volume@1` or `host-mount@1` at or under that cleaned path conflicts with it, whichever Kit declares either and whether or not the request is optional. |
+| `dockerd@1` | Presence is the union, and the merged `autoStart` is true when any of them says true or omits it, false only when all say false. It owns `/var/lib/docker`: a `volume@1`, `host-mount@1`, or `agent-state@1` at or under that cleaned path conflicts with it, whichever Kit declares either and whether or not the request is optional. |
 | `clipboard@1` | Filters union per direction: the merged entry admits every type any of them admits, and a direction any of them leaves unfiltered stays unfiltered. Entries another one covers are dropped, so equal grants have one spelling. It is one entry, selected or refused whole. |
 | `ssh-agent@1` | Requests union per phase: any unrestricted request wins, otherwise signing and authentication bounds union. |
 | `acp@1` | Union, keyed on normalized agent name. Different configs for one agent conflict; identical restatements collapse, comparing decoded commands, default protocol version, and environment values. Workload and mixin declarations participate alike. |
@@ -1251,11 +1256,11 @@ that policy refuses a change to retained storage settings.
 
 An instance-shaped request whose key ([§7.1](#71-arity)) still holds a
 reference remains a separate contribution until create-phase expansion
-and selection, whatever its type, and so does a volume or host-mount
-request with any re-exported text input, whose settings decide whether
-two requests at one path agree, and a `gpu@1` request with a re-exported
-driver or count, which decides whether two requests are one sandbox's
-GPUs. Publication preserves its optionality
+and selection, whatever its type, and so does a volume, host-mount, or
+agent-state request with any re-exported text input, whose settings decide
+whether two requests at one path agree, and a `gpu@1` request with a
+re-exported driver or count, which decides whether two requests are one
+sandbox's GPUs. Publication preserves its optionality
 and source attribution through a one-member group, and its original
 declaration boundary through `declarationBlocks`
 ([§7.1.1](#711-capability-groups)); runtime composition then keys and
@@ -1272,9 +1277,12 @@ Publication still refuses what they refuse between requests that are
 already concrete, whether ungrouped or in a required group. It also
 refuses a second owner of a credential phase or a host-mount path that
 is already literal, a volume at that path included, whatever the rest of
-either request still holds. So an unrelated deferred request cannot
-carry such a conflict to create. An optional group waits for independent,
-atomic selection under §7.1.1 and §7.1.2.
+either request still holds. A literal agent-state destination likewise
+conflicts with a literal overlapping volume, host mount, or nested
+state destination without waiting for unrelated settings to expand.
+At the same state path, a difference in literal kinds or modes is
+already a conflict. An optional group waits for independent, atomic
+selection under §7.1.1 and §7.1.2.
 
 A merged descriptor **MUST** be identical across every platform a <!-- tck: SPEC-v3 §9.5/declarations-platform-independent -->
 multi-platform set builds for: the annotation is written once per
@@ -1677,7 +1685,8 @@ scope and sandbox name preserve block storage. Explicit storage removal
 or a documented, visible retention-policy removal ends that lifetime.
 Kit or lock changes do not change storage identity. Unlike private
 `volume@1` storage, `host-mount@1` directories are keyed on Kit identity
-and shared across sandboxes composing that Kit.
+and shared across sandboxes composing that Kit. `agent-state@1` instead
+identifies each entry by its destination within one bound state store.
 
 ### 10.1 Platforms
 
@@ -1764,10 +1773,11 @@ The spec library enforces, beyond per-field rules stated above:
   (see the capability pages); **cross-entry**: every credential inject
   domain appears in the matching phase of the network policy's allow list
   (a bare `*`/`**` allow entry covers every domain); a descriptor
-  declaring `dockerd@1` declares no `volume@1` or `host-mount@1` at or
-  under `/var/lib/docker`. Entries whose config
-  references a Kit arg defer their typed and cross-entry checks to the
-  **effective form** ([§6](#6-args)), where every placeholder is resolved.
+  declaring `dockerd@1` declares no `volume@1`, `host-mount@1`, or
+  `agent-state@1` at or under `/var/lib/docker`. An agent-state entry
+  cannot overlap another state path, volume, or host mount. Entries whose
+  config references a Kit arg defer their typed and cross-entry checks
+  to the **effective form** ([§6](#6-args)), where every placeholder is resolved.
 - **args**: name and env/buildArg charsets; `default`/`required`,
   `enum`/`pattern`, and `env`/`buildArg` mutually exclusive; `pattern`
   compiles.
